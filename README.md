@@ -2,7 +2,6 @@
 
 ComfyUI node for automatic genital mosaic on large images.
 
-GRTec — Grit & Refinement Technique.
 
 ## Installation
 
