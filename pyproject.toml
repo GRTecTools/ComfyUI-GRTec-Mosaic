@@ -1,0 +1,13 @@
+[project]
+name = "comfyui-grtec-mosaic"
+version = "1.0.0"
+description = "ComfyUI node for automatic genital mosaic"
+license = { text = "MIT" }
+dependencies = ["ultralytics"]
+
+[project.urls]
+Repository = "https://github.com/GRTecTools/ComfyUI-GRTec-Mosaic"
+
+[tool.comfy]
+PublisherId = "grtec"
+DisplayName = "GRTec Mosaic"
