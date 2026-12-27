@@ -114,6 +114,9 @@ MOSAIC_TYPES = [
     "noise",
     "dots",
     "hexagon",
+    "black_lines",
+    "white_lines",
+    "censor_bar",
 ]
 
 
@@ -222,7 +225,7 @@ def _hexagon(x, pixel_size):
     return F.grid_sample(x, grid, mode="nearest", padding_mode="border", align_corners=True)
 
 
-def apply_mosaic(image, masks, pixel_size, mosaic_type, mask_feather=0):
+def apply_mosaic(image, masks, pixel_size, mosaic_type, mask_feather=0, boxes=None, line_count=3):
     """Apply `mosaic_type` inside `masks`. image: BHWC, masks: BHW."""
     x = image.permute(0, 3, 1, 2)
     if mosaic_type == "gaussian_blur":
@@ -240,12 +243,35 @@ def apply_mosaic(image, masks, pixel_size, mosaic_type, mask_feather=0):
         )
     elif mosaic_type == "dots":
         effect = _dots(x, pixel_size)
+    elif mosaic_type in ("black_lines", "censor_bar"):
+        effect = torch.zeros_like(x)
+    elif mosaic_type == "white_lines":
+        effect = torch.ones_like(x)
     elif mosaic_type == "hexagon":
         effect = _hexagon(x, pixel_size)
     else:  # pixelate
         effect = _pixelate(x, pixel_size)
 
     alpha = masks.to(device=image.device, dtype=image.dtype)[:, None]
+    if mosaic_type in ("black_lines", "white_lines", "censor_bar") and boxes:
+        # Exactly line_count bars spread across each detected region.
+        height, width = image.shape[1], image.shape[2]
+        bars = torch.zeros_like(alpha)
+        count = 1 if mosaic_type == "censor_bar" else max(1, line_count)
+        for i, regions in enumerate(boxes):
+            for bx1, by1, bx2, by2 in regions:
+                x1, x2 = max(0, int(bx1)), min(width, int(bx2) + 1)
+                y1, y2 = max(0, int(by1)), min(height, int(by2) + 1)
+                if x2 <= x1 or y2 <= y1:
+                    continue
+                region_h = y2 - y1
+                thickness = max(2, pixel_size)
+                for n in range(count):
+                    cy = y1 + int(region_h * (n + 0.5) / count)
+                    top = max(y1, cy - thickness // 2)
+                    bottom = min(y2, top + thickness)
+                    bars[i, 0, top:bottom, x1:x2] = 1.0
+        alpha = alpha * bars
     if mask_feather > 0:
         alpha = _gaussian_blur(alpha, max(0.5, mask_feather / 2.0)).clamp(0, 1)
     else:
@@ -270,59 +296,66 @@ class GenitalMosaic:
         models = model_list()
         return {
             "required": {
+                # --- detection ---
                 "image": ("IMAGE",),
-                "model_name": (models,),
-                "confidence": ("FLOAT", {"default": 0.25, "min": 0.01, "max": 1.0, "step": 0.01}),
-                "pixel_size": ("INT", {"default": 24, "min": 4, "max": 256}),
-                "mask_expand": ("INT", {"default": 8, "min": 0, "max": 128}),
-                "detect_max_size": ("INT", {"default": 1280, "min": 256, "max": 4096, "step": 64}),
-                "target_classes": ("STRING", {"default": "pussy,penis,anus"}),
+                "model_name_1": (models,),
                 "model_name_2": (["None"] + models,),
-                "debug": ("BOOLEAN", {"default": False}),
-                "mask_shape": (MASK_SHAPES, {"default": "rounded_rectangle"}),
-                "mosaic_type": (MOSAIC_TYPES, {"default": "pixelate"}),
-                "mask_feather": ("INT", {"default": 0, "min": 0, "max": 64}),
-                "mosaic_strength": (list(MOSAIC_STRENGTHS), {"default": "normal"}),
-                "device": (["cpu", "auto", "cuda"], {"default": "cpu"}),
-                "box_expand": ("FLOAT", {"default": 0.25, "min": 0.0, "max": 1.0, "step": 0.05}),
-                "use_tiles": ("BOOLEAN", {"default": True}),
+                "target_classes": ("STRING", {"default": "female_genitalia_exposed,male_genitalia_exposed,pussy,penis"}),
+                "confidence_1": ("FLOAT", {"default": 0.25, "min": 0.01, "max": 1.0, "step": 0.01}),
                 "confidence_2": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.01}),
+                # --- mosaic look ---
+                "mosaic_type": (MOSAIC_TYPES, {"default": "black_lines"}),
+                "mosaic_strength": (list(MOSAIC_STRENGTHS), {"default": "manual"}),
+                "pixel_size": ("INT", {"default": 30, "min": 4, "max": 256}),
+                "line_count": ("INT", {"default": 3, "min": 1, "max": 20}),
+                "mask_shape": (MASK_SHAPES, {"default": "rounded_rectangle"}),
+                # coverage < 1 tightens the region (anime: ~0.3),
+                # > 1 widens it. Scales both box pad and seg dilation;
+                # below 1 the seg mask itself is eroded.
+                "coverage": ("FLOAT", {"default": 0.0, "min": -1.0, "max": 2.0, "step": 0.05}),
+                "mask_feather": ("INT", {"default": 0, "min": 0, "max": 64}),
+                # --- detection detail / speed ---
+                "detect_max_size": ("INT", {"default": 1280, "min": 256, "max": 4096, "step": 64}),
+                "use_tiles": ("BOOLEAN", {"default": True}),
                 "tiles_only_if_needed": ("BOOLEAN", {"default": True}),
+                "use_tiles_2": ("BOOLEAN", {"default": False}),
+                "device": (["cpu", "auto", "cuda"], {"default": "cpu"}),
             }
         }
 
     RETURN_TYPES = ("IMAGE", "MASK")
     RETURN_NAMES = ("image", "mask")
     FUNCTION = "run"
-    CATEGORY = "GRtec/image"
+    CATEGORY = "GRTec/image"
 
     def run(
         self,
         image,
-        model_name,
-        confidence,
-        pixel_size,
-        mask_expand,
-        detect_max_size,
-        target_classes,
+        model_name_1,
         model_name_2="None",
-        debug=False,
-        mask_shape="rounded_rectangle",
-        mosaic_type="pixelate",
-        mask_feather=0,
-        mosaic_strength="normal",
-        device="cpu",
-        box_expand=0.25,
-        use_tiles=True,
+        target_classes="pussy,penis,anus",
+        confidence_1=0.25,
         confidence_2=0.0,
+        mosaic_type="pixelate",
+        mosaic_strength="normal",
+        pixel_size=24,
+        line_count=3,
+        mask_shape="rounded_rectangle",
+        coverage=1.0,
+        mask_feather=0,
+        detect_max_size=1280,
+        use_tiles=True,
         tiles_only_if_needed=True,
+        use_tiles_2=True,
+        device="cpu",
     ):
+
         import numpy as np
 
-        model_specs = [(load_model(model_name), confidence)]
-        if model_name_2 and model_name_2 not in ("None", model_name):
+        model_specs = [(load_model(model_name_1), confidence_1)]
+        if model_name_2 and model_name_2 not in ("None", model_name_1):
             model_specs.append(
-                (load_model(model_name_2), confidence_2 or confidence)
+                (load_model(model_name_2), confidence_2 or confidence_1)
             )
 
         targets = {
@@ -338,6 +371,7 @@ class GenitalMosaic:
 
         batch, height, width, _ = image.shape
         masks = torch.zeros((batch, height, width), dtype=torch.float32)
+        kept_boxes = [[] for _ in range(batch)]
 
         # Aspect-preserving detection size (no independent 32px flooring,
         # which used to squeeze one axis by ~5%).
@@ -366,11 +400,6 @@ class GenitalMosaic:
                     crops.append((x1, y1, x2, y2, True))
 
         use_cuda = device == "cuda" or (device == "auto" and torch.cuda.is_available())
-        if debug:
-            print("[GenitalMosaic] cuda:", use_cuda,
-                  torch.cuda.get_device_name(0) if use_cuda else "-",
-                  "image device:", image.device)
-
         progress = None
         try:
             from comfy.utils import ProgressBar
@@ -378,9 +407,6 @@ class GenitalMosaic:
         except Exception:
             progress = None
 
-        # Minimum pad in detection coordinates; box_expand adds a
-        # proportional pad on top of this per detection.
-        min_pad = mask_expand * scale
 
         for i in range(batch):
             candidates = []  # dicts in detection coordinates
@@ -399,8 +425,6 @@ class GenitalMosaic:
 
             for model_index, (model, model_conf) in enumerate(model_specs):
                 names = model.names or {}
-                if debug:
-                    print("[GenitalMosaic] model classes:", names)
                 # A single-class model (e.g. seg models whose only class
                 # is "item") means whatever the user picked the file for,
                 # so it is always applied; target_classes cannot select
@@ -411,8 +435,6 @@ class GenitalMosaic:
                     if str(name).lower() in targets
                 ] if targets and not single_class else None
                 if targets and not single_class and not class_ids:
-                    if debug:
-                        print("[GenitalMosaic] model has no target class, skipped")
                     if progress is not None:
                         progress.update(len(crops))
                     continue
@@ -423,12 +445,13 @@ class GenitalMosaic:
                 whole_found = False
                 for crop_index, ((cx1, cy1, cx2, cy2, is_tile), array) in enumerate(
                         zip(crops, crop_arrays)):
+                    if is_tile and model_index == 1 and not use_tiles_2:
+                        if progress is not None:
+                            progress.update(len(crops) - crop_index)
+                        break
                     if is_tile and tiles_only_if_needed and whole_found:
                         if progress is not None:
                             progress.update(len(crops) - crop_index)
-                        if debug:
-                            print("[GenitalMosaic] tiles skipped: "
-                                  "whole image already detected")
                         break
                     started = time.perf_counter()
                     results = model.predict(
@@ -445,11 +468,6 @@ class GenitalMosaic:
                         progress.update(1)
                     result = results[0]
                     detections = 0 if result.boxes is None else len(result.boxes)
-                    if debug:
-                        print("[GenitalMosaic] crop", (cx1, cy1, cx2, cy2),
-                              "tile" if is_tile else "whole",
-                              "detections:", detections,
-                              f"{time.perf_counter() - started:.2f}s")
                     if not detections:
                         continue
                     if not is_tile:
@@ -464,10 +482,6 @@ class GenitalMosaic:
                             continue
                         conf = float(box.conf[0])
                         x1, y1, x2, y2 = box.xyxy[0].cpu().tolist()
-                        if debug:
-                            print("[GenitalMosaic] box", class_name, conf,
-                                  (int(x1), int(y1), int(x2), int(y2)),
-                                  "tile" if is_tile else "whole")
                         # Touches an internal tile boundary (not the
                         # image edge): the object is cut off there,
                         # which is where foot/hand false positives came
@@ -523,9 +537,6 @@ class GenitalMosaic:
                         for other in candidates
                     )
                     if not supported:
-                        if debug:
-                            print("[GenitalMosaic] dropped unsupported "
-                                  "tile-edge detection", cand["conf"])
                         continue
                 accepted.append(cand)
 
@@ -533,24 +544,23 @@ class GenitalMosaic:
             accepted.sort(key=lambda c: -c["conf"])
             kept = []
             for cand in accepted:
-                if any(other["model"] == cand["model"]
-                       and other["class"] == cand["class"]
-                       and iou(cand["box"], other["box"]) > 0.5
-                       for other in kept):
+                duplicate = next(
+                    (other for other in kept
+                     if not (cand["box"][2] < other["box"][0] or other["box"][2] < cand["box"][0]
+                         or cand["box"][3] < other["box"][1] or other["box"][3] < cand["box"][1])), None)
+                if duplicate is not None:
+                    # Same region found by another model/class: merge
+                    # into one box so line censoring draws once.
+                    a, b = duplicate["box"], cand["box"]
+                    duplicate["box"] = (min(a[0], b[0]), min(a[1], b[1]),
+                                        max(a[2], b[2]), max(a[3], b[3]))
                     continue
                 kept.append(cand)
-            if debug:
-                print("[GenitalMosaic] candidates", len(candidates),
-                      "accepted", len(accepted), "kept", len(kept))
-                if not kept:
-                    print("[GenitalMosaic] WARNING: no detection; "
-                          "image passes through unmosaicked")
-
             mask = torch.zeros((detect_h, detect_w))
             for cand in kept:
                 x1, y1, x2, y2 = cand["box"]
-                pad_x = max(min_pad, (x2 - x1) * box_expand)
-                pad_y = max(min_pad, (y2 - y1) * box_expand)
+                pad_x = (x2 - x1) * 0.25 * coverage
+                pad_y = (y2 - y1) * 0.25 * coverage
                 bx1 = max(0, int(x1 - pad_x))
                 by1 = max(0, int(y1 - pad_y))
                 bx2 = min(detect_w, int(x2 + pad_x) + 1)
@@ -573,6 +583,22 @@ class GenitalMosaic:
                             mode="nearest",
                         )[0, 0]
                     if float(seg.max()) > 0.5:
+                        if coverage < 1.0:
+                            # Tighten: erode the seg outline itself.
+                            # Cap erosion at a quarter of the seg's
+                            # smaller side so small/distant detections
+                            # shrink instead of vanishing entirely.
+                            ys, xs = torch.nonzero(seg > 0.5, as_tuple=True)
+                            seg_w = int(xs.max() - xs.min() + 1)
+                            seg_h = int(ys.max() - ys.min() + 1)
+                            erode = int((1.0 - coverage) * 12 * scale * 4)
+                            erode = min(erode, int(min(seg_w, seg_h) * 0.25))
+                            if erode > 0:
+                                seg = 1.0 - F.max_pool2d(
+                                    (1.0 - seg)[None, None],
+                                    (erode * 2 + 1, erode * 2 + 1),
+                                    stride=1, padding=erode,
+                                )[0, 0]
                         # Dilate the outline by the same pad as boxes.
                         pad = max(1, int(max(pad_x, pad_y)))
                         dilated = F.max_pool2d(
@@ -583,11 +609,14 @@ class GenitalMosaic:
                             dilated, (pad * 2 + 1, 1),
                             stride=1, padding=(pad, 0),
                         )[0, 0]
-                        region = mask[dy1:dy2, dx1:dx2]
-                        mask[dy1:dy2, dx1:dx2] = torch.maximum(
-                            region, dilated.to(region.dtype)
-                        )
-                        placed = True
+                        if float(dilated.max()) > 0.5:
+                            region = mask[dy1:dy2, dx1:dx2]
+                            mask[dy1:dy2, dx1:dx2] = torch.maximum(
+                                region, dilated.to(region.dtype)
+                            )
+                            placed = True
+                        # else: erosion wiped the seg out; fall through
+                        # to the box stamp below instead of leaking.
                 if not placed:
                     stamp = shape_mask(mask_shape, bx2 - bx1, by2 - by1)
                     region = mask[by1:by2, bx1:bx2]
@@ -595,6 +624,10 @@ class GenitalMosaic:
                         region, stamp.to(region.dtype)
                     )
 
+            for cand in kept:
+                bx1, by1, bx2, by2 = cand["box"]
+                kept_boxes[i].append((bx1 / scale, by1 / scale,
+                                      bx2 / scale, by2 / scale))
             masks[i] = F.interpolate(
                 mask[None, None], size=(height, width), mode="nearest"
             )[0, 0]
@@ -602,16 +635,44 @@ class GenitalMosaic:
         if progress is not None:
             progress.update(1)
         size = effective_pixel_size(mosaic_strength, pixel_size, height, width)
-        if debug:
-            print("[GenitalMosaic] strength", mosaic_strength, "pixel_size", size)
         started = time.perf_counter()
-        output = apply_mosaic(image, masks, size, mosaic_type, mask_feather)
+        output = apply_mosaic(image, masks, size, mosaic_type, mask_feather, kept_boxes, line_count)
         if progress is not None:
             progress.update(1)
-        if debug:
-            print("[GenitalMosaic] apply_mosaic",
-                  f"{time.perf_counter() - started:.2f}s")
         return (output, masks)
 
-NODE_CLASS_MAPPINGS = {"GenitalMosaic": GenitalMosaic}
-NODE_DISPLAY_NAME_MAPPINGS = {"GenitalMosaic": "Genital Mosaic (High-Res)"}
+
+class GenitalMosaicAnime(GenitalMosaic):
+    pass
+
+
+class GenitalMosaicPhotoreal(GenitalMosaic):
+    @classmethod
+    def INPUT_TYPES(cls):
+        types = super().INPUT_TYPES()
+        req = types["required"]
+        req["model_name_2"] = (["None"] + model_list(),
+                               {"default": "None"})
+        req["target_classes"] = (
+            "STRING",
+            {"default": "female_genitalia_exposed,male_genitalia_exposed"},
+        )
+        req["confidence_1"] = ("FLOAT", {"default": 0.40, "min": 0.01,
+                                       "max": 1.0, "step": 0.01})
+        req["mosaic_type"] = (MOSAIC_TYPES, {"default": "pixelate"})
+        req["mosaic_strength"] = (list(MOSAIC_STRENGTHS),
+                                  {"default": "manual"})
+        req["pixel_size"] = ("INT", {"default": 10, "min": 4, "max": 256})
+        req["coverage"] = ("FLOAT", {"default": 0.0, "min": -1.0,
+                                     "max": 2.0, "step": 0.05})
+        return types
+
+
+NODE_CLASS_MAPPINGS = {
+    "GenitalMosaicAnime": GenitalMosaicAnime,
+    "GenitalMosaicPhotoreal": GenitalMosaicPhotoreal,
+}
+NODE_DISPLAY_NAME_MAPPINGS = {
+    "GenitalMosaicAnime": "Genital Mosaic Anime (GRTec)",
+    "GenitalMosaicPhotoreal": "Genital Mosaic Photoreal (GRTec)",
+}
