@@ -99,9 +99,16 @@ Anus is only mosaicked if you include it in `target_classes`.
 
 ## License
 
-MIT (this node only; detection models keep their own licences)
+AGPL-3.0-or-later (this node only; detection models keep their
+own licences)
 
 ## Changelog
+
+### 0.2.1 (2026-12-27)
+
+- Licence changed from MIT to AGPL-3.0-or-later
+- README generalised: any YOLO model works (faces, hands, etc.),
+  not only genitals
 
 ### 0.2.0 (2026-12-27)
 
