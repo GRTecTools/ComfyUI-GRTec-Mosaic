@@ -9,5 +9,5 @@ dependencies = ["ultralytics"]
 Repository = "https://github.com/GRTecTools/ComfyUI-GRTec-Mosaic"
 
 [tool.comfy]
-PublisherId = "grtec"
+PublisherId = "grtec-tools"
 DisplayName = "GRTec Mosaic"
