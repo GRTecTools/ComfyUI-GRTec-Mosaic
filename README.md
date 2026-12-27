@@ -1,11 +1,17 @@
 # ComfyUI-GRTec-Mosaic
 
-ComfyUI nodes for automatic genital mosaic on large images.
+ComfyUI nodes for automatic mosaic on large images, using any
+YOLO detection model you supply. It was built for genital mosaic,
+but it is not limited to that: with a face or hand detection model
+and the matching `target_classes`, the same nodes mosaic faces,
+hands, or anything else a YOLO model can detect.
+
 Detection runs on the whole image first, then on original-resolution
 tiles only when nothing was found, so small subjects in high-res
 output are still caught without slowing down every image.
 
-Two nodes are included, with defaults tuned for each:
+Two nodes are included, with defaults tuned for genital mosaic
+in each style:
 
 - **Genital Mosaic Anime (GRTec)**
 - **Genital Mosaic Photoreal (GRTec)**
@@ -22,7 +28,14 @@ git clone https://github.com/GRTecTools/ComfyUI-GRTec-Mosaic
 ## Detection models (not included)
 
 Place YOLO models yourself in `ComfyUI/models/ultralytics/`.
-Two configurations were verified on fixed 24-image test sets:
+Any YOLO detection model works: pick it in `model_name_1`
+(and optionally a second one in `model_name_2`), then list the
+class names you want mosaicked in `target_classes`.
+For example, a face detection model with `target_classes: face`
+mosaics faces, and a hand model does the same for hands.
+
+The two genital-mosaic configurations below were verified on
+fixed 24-image test sets:
 
 ### Download
 
