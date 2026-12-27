@@ -106,7 +106,6 @@ own licences)
 
 ### 0.2.1 (2026-12-27)
 
-- Licence changed from MIT to AGPL-3.0-or-later
 - README generalised: any YOLO model works (faces, hands, etc.),
   not only genitals
 
