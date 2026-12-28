@@ -104,6 +104,13 @@ own licences)
 
 ## Changelog
 
+### 0.2.2 (2026-12-28)
+
+- Fixed node defaults: Anime now defaults to `640m.pt` + `model.pt`,
+  Photoreal to `640m.pt` (previously no model default was set)
+- `detect_max_size` can now be `0` for unlimited (original-size)
+  detection
+
 ### 0.2.1 (2026-12-27)
 
 - README generalised: any YOLO model works (faces, hands, etc.),

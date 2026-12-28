@@ -298,8 +298,8 @@ class GenitalMosaic:
             "required": {
                 # --- detection ---
                 "image": ("IMAGE",),
-                "model_name_1": (models,),
-                "model_name_2": (["None"] + models,),
+                "model_name_1": (models, {"default": "640m.pt" if "640m.pt" in models else (models[0] if models else "None")}),
+                "model_name_2": (["None"] + models, {"default": "model.pt" if "model.pt" in models else "None"}),
                 "target_classes": ("STRING", {"default": "female_genitalia_exposed,male_genitalia_exposed,pussy,penis"}),
                 "confidence_1": ("FLOAT", {"default": 0.25, "min": 0.01, "max": 1.0, "step": 0.01}),
                 "confidence_2": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.01}),
@@ -315,7 +315,7 @@ class GenitalMosaic:
                 "coverage": ("FLOAT", {"default": 0.0, "min": -1.0, "max": 2.0, "step": 0.05}),
                 "mask_feather": ("INT", {"default": 0, "min": 0, "max": 64}),
                 # --- detection detail / speed ---
-                "detect_max_size": ("INT", {"default": 1280, "min": 256, "max": 4096, "step": 64}),
+                "detect_max_size": ("INT", {"default": 1280, "min": 0, "max": 4096, "step": 64}),  # 0 = unlimited (original size)
                 "use_tiles": ("BOOLEAN", {"default": True}),
                 "tiles_only_if_needed": ("BOOLEAN", {"default": True}),
                 "use_tiles_2": ("BOOLEAN", {"default": False}),
@@ -375,7 +375,7 @@ class GenitalMosaic:
 
         # Aspect-preserving detection size (no independent 32px flooring,
         # which used to squeeze one axis by ~5%).
-        scale = min(1.0, detect_max_size / max(height, width))
+        scale = 1.0 if detect_max_size == 0 else min(1.0, detect_max_size / max(height, width))
         detect_h = max(32, round(height * scale))
         detect_w = max(32, round(width * scale))
         small = F.interpolate(
@@ -390,7 +390,7 @@ class GenitalMosaic:
         # the model; cutting them from the downscaled image only added
         # false positives. Each crop: (x1, y1, x2, y2, is_tile).
         crops = [(0, 0, width, height, False)]
-        if use_tiles and max(height, width) > detect_max_size:
+        if use_tiles and detect_max_size > 0 and max(height, width) > detect_max_size:
             for ty in range(3):
                 for tx in range(2):
                     x1 = int(width * tx / 2)
@@ -457,7 +457,7 @@ class GenitalMosaic:
                     results = model.predict(
                         [array],
                         conf=collect_conf,
-                        imgsz=detect_max_size if not is_tile else min(detect_max_size, 1024),
+                        imgsz=(max(height, width) if detect_max_size == 0 else detect_max_size) if not is_tile else (1024 if detect_max_size == 0 else min(detect_max_size, 1024)),
                         half=False,
                         device=0 if use_cuda else "cpu",
                         classes=class_ids,
@@ -651,7 +651,9 @@ class GenitalMosaicPhotoreal(GenitalMosaic):
     def INPUT_TYPES(cls):
         types = super().INPUT_TYPES()
         req = types["required"]
-        req["model_name_2"] = (["None"] + model_list(),
+        models = model_list()
+        req["model_name_1"] = (models, {"default": "640m.pt" if "640m.pt" in models else (models[0] if models else "None")})
+        req["model_name_2"] = (["None"] + models,
                                {"default": "None"})
         req["target_classes"] = (
             "STRING",

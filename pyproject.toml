@@ -1,6 +1,6 @@
 [project]
 name = "comfyui-grtec-mosaic"
-version = "0.2.1"
+version = "0.2.2"
 description = "ComfyUI nodes for automatic mosaic with any YOLO detection model (genitals, faces, hands, and more)"
 license = { text = "AGPL-3.0-or-later" }
 dependencies = ["ultralytics"]
