@@ -675,6 +675,6 @@ NODE_CLASS_MAPPINGS = {
     "GenitalMosaicPhotoreal": GenitalMosaicPhotoreal,
 }
 NODE_DISPLAY_NAME_MAPPINGS = {
-    "GenitalMosaicAnime": "Genital Mosaic Anime (GRTec)",
-    "GenitalMosaicPhotoreal": "Genital Mosaic Photoreal (GRTec)",
+    "GenitalMosaicAnime": "Genital Mosaic Anime",
+    "GenitalMosaicPhotoreal": "Genital Mosaic Photoreal",
 }
