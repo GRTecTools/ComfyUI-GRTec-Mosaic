@@ -104,6 +104,10 @@ own licences)
 
 ## Changelog
 
+### 0.2.3 (2026-12-29)
+
+- Re-release of 0.2.2 with no functional changes
+
 ### 0.2.2 (2026-12-28)
 
 - Fixed node defaults: Anime now defaults to `640m.pt` + `model.pt`,
