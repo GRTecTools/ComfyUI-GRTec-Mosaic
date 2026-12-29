@@ -13,8 +13,8 @@ output are still caught without slowing down every image.
 Two nodes are included, with defaults tuned for genital mosaic
 in each style:
 
-- **Genital Mosaic Anime (GRTec)**
-- **Genital Mosaic Photoreal (GRTec)**
+- **Genital Mosaic Anime**
+- **Genital Mosaic Photoreal**
 
 ## Installation
 
@@ -103,6 +103,10 @@ AGPL-3.0-or-later (this node only; detection models keep their
 own licences)
 
 ## Changelog
+
+### 0.2.4 (2026-12-29)
+
+- Node display names no longer carry the (GRTec) suffix
 
 ### 0.2.3 (2026-12-29)
 
